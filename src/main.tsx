@@ -20,6 +20,13 @@ const navigation = [
 
 const writingEntries = [
   {
+    date: "2026.12.13",
+    title: "KL Divergence",
+    description: "Notes on Kullback–Leibler divergence, its information-theoretic interpretation, fundamental properties, and the differences between forward and backward KL.",
+    format: "PDF",
+    href: "/pdfs/KL.pdf"
+  },
+  {
     date: "2026.09.30",
     title: "Transformer",
     description: "Notes on the Transformer architecture — from sequence tasks and token embeddings to scaled dot-product attention, multi-head attention, and the masked decoder with cross-attention, with step-by-step derivations.",

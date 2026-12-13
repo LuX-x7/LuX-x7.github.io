@@ -1,0 +1,226 @@
+% !TEX program = xelatex
+% !TEX encoding = UTF-8 Unicode
+% 编译：latexmk -xelatex KL.tex
+% 两幅图直接用 PGFPlots 计算概率密度。figures.py 可独立复算拟合参数。
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+
+\usepackage{amsmath}
+\numberwithin{equation}{section}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=normalfont,labelsep=colon,skip=5pt}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\setlength{\headheight}{15pt}
+\fancypagestyle{plain}{
+\fancyhf{}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+}
+
+\AtBeginDocument{%
+  \setlength{\abovedisplayskip}{16pt plus 3pt minus 5pt}%
+  \setlength{\belowdisplayskip}{16pt plus 3pt minus 5pt}%
+  \setlength{\abovedisplayshortskip}{8pt plus 2pt minus 2pt}%
+  \setlength{\belowdisplayshortskip}{8pt plus 2pt minus 2pt}%
+  \setlength{\jot}{6pt}%
+}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\emergencystretch}{1em}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue,citecolor=black,
+  pdftitle={KL Divergence},bookmarksnumbered=true]{hyperref}
+
+\title{KL Divergence}
+\author{}
+\date{2026年12月13日}
+
+\newcommand{\kl}[2]{D_{\mathrm{KL}}(#1\parallel #2)}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\dd}{\,\mathrm{d}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+
+% 两图使用相同的目标密度和坐标范围。参数为拟合均值和标准差。
+\definecolor{densityblue}{RGB}{44,61,162}
+\definecolor{fitgreen}{RGB}{40,128,68}
+\newcommand{\fitplot}[2]{%
+\begin{tikzpicture}
+\begin{axis}[
+  width=10.9cm,height=6.3cm,domain=-6:6,samples=241,
+  xmin=-6,xmax=6,ymin=0,ymax=.44,enlargelimits=false,
+  axis line style={black,line width=.65pt},tick align=inside,
+  xtick={-6,-3,0,3,6},ytick={0,0.1,0.2,0.3,0.4},
+  xlabel={$x$},ylabel={概率密度},label style={font=\small},
+  tick label style={font=\footnotesize},
+  legend style={at={(.965,.935)},anchor=north east,draw=black,
+    font=\small,inner sep=3pt, row sep=2pt,cells={anchor=west}},
+  legend cell align=left,
+  declare function={normalpdf(\x,\m,\s)=exp(-0.5*((\x-\m)/\s)^2)/(\s*sqrt(2*pi));}
+]
+  \addplot[densityblue,line width=1.25pt,no marks]
+    {0.5*normalpdf(x,-3,1)+0.5*normalpdf(x,3,1)};
+  \addlegendentry{$p(x)$}
+  \addplot[fitgreen,line width=1.35pt,no marks,dash pattern=on 5pt off 3pt]
+    {normalpdf(x,#1,#2)};
+  \addlegendentry{$q^*(x)$}
+\end{axis}
+\end{tikzpicture}%
+}
+
+\begin{document}
+\maketitle
+
+\section{KL 散度的定义}
+
+在推导变分自编码器（VAE）和扩散模型的损失函数时，我们经常会遇到 KL 散度（Kullback--Leibler divergence）。它又称相对熵，用来衡量两个概率分布之间的差异。要理解这个量，可以先从信息编码说起。
+
+假设随机变量 $X$ 服从分布 $P$，取到 $x$ 的概率为 $p(x)$。一个事件发生的概率越小，它一旦发生，带给我们的信息量就越大。在信息论中，我们把 $-\log p(x)$ 称为事件 $X=x$ 的自信息。对自信息取期望，就得到了信息熵
+\begin{equation}
+ H(P)=-\sum_x p(x)\log p(x).
+ \label{eq:entropy}
+\end{equation}
+如果按照另一个分布 $Q$ 来编码，给 $x$ 分配的理想码长就变成了 $-\log q(x)$。编码方式变了，数据出现的频率却没有变。因此，求平均时仍然要用 $p(x)$ 加权，这就得到了交叉熵
+\begin{equation}
+ H(P,Q)=-\sum_x p(x)\log q(x).
+ \label{eq:cross}
+\end{equation}
+用 $Q$ 代替 $P$ 来编码，平均每个样本多花费的信息量就是 KL 散度\cite{huang19}。将式~\eqref{eq:cross} 减去式~\eqref{eq:entropy}，有
+\begin{equation}
+ \kl{P}{Q}=H(P,Q)-H(P)=\sum_x p(x)\log\frac{p(x)}{q(x)} .
+ \label{eq:disc}
+\end{equation}
+当对数以 2 为底时，单位为比特（bit）。下文取自然对数，单位为奈特（nat）。
+
+\newpage
+\section{KL 散度的性质}
+
+对于连续型随机变量，记 $P$ 和 $Q$ 的概率密度分别为 $p$ 和 $q$，则
+\begin{equation}
+ \kl{P}{Q}=\int p(x)\log\frac{p(x)}{q(x)}\dd x
+ =\E_{X\sim P}\left[\log\frac{p(X)}{q(X)}\right].
+ \label{eq:continuous}
+\end{equation}
+
+\subsection{非负性}
+
+令 $S=\{x:p(x)>0\}$。由 $-\log t\geq 1-t$，有
+\begin{equation}
+ \kl{P}{Q}\geq\int_S p(x)\left(1-\frac{q(x)}{p(x)}\right)\dd x
+ =1-Q(S)\geq 0.
+\end{equation}
+当且仅当 $p(x)$ 与 $q(x)$ 几乎处处相等时，KL 散度为零。
+
+\subsection{非对称性}
+
+一般来说，$\kl{P}{Q}\neq\kl{Q}{P}$。交换二者的位置，求期望的分布也随之改变。如果 $P(A)>0$ 而 $Q(A)=0$，那么 $\kl{P}{Q}$ 为无穷大，但区域 $A$ 对 $\kl{Q}{P}$ 没有直接贡献。
+
+\subsection{KL 散度与距离}
+
+三角不等式 $d(A,C)\leq d(A,B)+d(B,C)$ 告诉我们，两点间的直线距离不会超过绕道第三点的路程。它的用处在于，即使不知道 $A$ 和 $C$ 相距多远，也能借助中间点 $B$ 给出一个上界。
+
+对于 KL 散度，这样估计就可能出错。取三个高斯分布 $P_i=\N(i,1)$，其中 $i=0,1,2$。将高斯密度代入式~\eqref{eq:continuous}，得到\cite{huang17}
+\begin{equation}
+ \kl{P_i}{P_j}=\tfrac12\E_{X\sim P_i}\!\left[(X-j)^2-(X-i)^2\right]
+ =\tfrac12(i-j)^2.
+ \label{eq:gaussians}
+\end{equation}
+相邻两个分布的 KL 散度各为 $0.5$，而 $\kl{P_0}{P_2}=2>0.5+0.5$。这说明 KL 散度不满足三角不等式。放到模型训练中，即使限制了每次更新前后的 KL 散度，也不能把这些限制相加，作为初始分布与最终分布之间 KL 散度的上界。
+
+\newpage
+\section{前向 KL 与反向 KL}
+
+如果能取到 $Q=P$，两个方向的 KL 散度都可以达到零。现在我们用单个高斯分布 $Q$ 去拟合双峰分布 $P$\cite{huang19}，设
+\begin{equation}
+ P=\tfrac12\N(-3,1)+\tfrac12\N(3,1),\qquad Q=\N(\mu,\sigma^2).
+ \label{eq:mixture}
+\end{equation}
+
+\subsection{前向 KL（Forward KL）}
+
+前向 KL 在 $P$ 下求期望。由于 $P$ 固定，$\E_P[\log p(X)]$ 是常数，故
+\begin{equation}
+ \argmin_Q\,\kl{P}{Q}=\argmin_Q\,\E_{X\sim P}[-\log q(X)].
+ \label{eq:forward}
+\end{equation}
+若 $Q$ 只拟合左峰，来自 $P$ 的样本仍有一半落在右侧，导致这些样本的 $-\log q(x)$ 很大。于是 $Q$ 倾向于覆盖两个峰，即模式覆盖（mode covering）。
+
+将高斯密度代入式~\eqref{eq:forward} 右侧，略去常数项，优化目标为
+\begin{equation}
+ \log\sigma+\frac{\Var_P(X)+(\E_P[X]-\mu)^2}{2\sigma^2}.
+\end{equation}
+令两个偏导数为零，得到 $\mu^*=\E_P[X]$，$(\sigma^*)^2=\Var_P(X)$，即矩匹配。图~\ref{fig:fwd} 中最优解为 $\N(0,10)$，峰顶恰好落在 $P$ 的谷底。
+
+\begin{figure}[H]
+\centering
+\fitplot{0}{sqrt(10)}
+\caption{前向 KL 下的高斯拟合}
+\label{fig:fwd}
+\end{figure}
+
+\newpage
+\subsection{反向 KL（Backward KL）}
+
+反向 KL 也叫 Reverse KL。交换两个分布的位置后，有
+\begin{equation}
+ \kl{Q}{P}=\E_{X\sim Q}[\log q(X)]-\E_{X\sim Q}[\log p(X)].
+ \label{eq:reverse}
+\end{equation}
+这次是从 $Q$ 中采样。如果沿用图~\ref{fig:fwd} 中的宽高斯分布，便会频繁地采到两个峰之间的样本。恰好在这一区域，$p(x)$ 很小，第二项中的 $-\log p(x)$ 很大。将 $Q$ 移到其中一个峰附近，就能大幅减少这部分代价。
+
+\begin{figure}[H]
+\centering
+\fitplot{-2.984306}{1.023369}
+\caption{反向 KL 下的高斯拟合}
+\label{fig:rev}
+\end{figure}
+图~\ref{fig:rev} 中，数值优化得到 $\mu^*\approx-2.98$，$\sigma^*\approx1.02$。由于 $Q$ 很少从右侧采到样本，漏掉右峰对期望的直接影响也就很小。这种现象称为模式搜索（mode seeking）。本例中两个峰左右对称，拟合右峰同样可以取得最小值。
+
+再看左峰，绿色虚线为什么几乎是蓝色实线的两倍高？$P$ 只把一半的概率分给左峰，而 $Q$ 把几乎全部的概率都分给了它。于是，在 $Q$ 经常采到样本的区域，$p(x)\approx q(x)/2$。由此可以估算出
+\begin{equation}
+ \kl{Q}{P}\approx\E_{X\sim Q}\left[\log\frac{q(X)}{q(X)/2}\right]=\log 2.
+\end{equation}
+也就是说，即使 $Q$ 几乎忽略了一个峰，反向 KL 也只有约 1 bit。这与两个峰相隔较远有关。若两个峰靠得很近，中间区域的概率密度也很高，反向 KL 就未必会让 $Q$ 偏向某一侧。
+
+\newpage
+\section{机器学习中的 KL 散度}
+
+\subsection{最大似然估计}
+
+设 $Q_\theta$ 是模型分布，$P_{\rm data}$ 是真实的数据分布。由式~\eqref{eq:forward} 可得
+\begin{equation}
+ \argmin_\theta\,\kl{P_{\rm data}}{Q_\theta}
+ =\argmax_\theta\,\E_{X\sim P_{\rm data}}[\log q_\theta(X)] .
+\end{equation}
+虽然我们不知道 $P_{\rm data}$ 的具体形式，但手里有从中独立采样得到的数据 $\{x_i\}_{i=1}^n$。用样本均值估计右边的期望，就得到了最大似然估计
+\begin{equation}
+ \hat{\theta}_{\rm ML}=\argmax_\theta\,\frac{1}{n}\sum_{i=1}^n\log q_\theta(x_i).
+\end{equation}
+
+\subsection{变分推断}
+
+在变分推断中，真实后验 $p(z\mid x)$ 往往难以采样，我们用一个容易采样的分布 $q_\phi(z\mid x)$ 去近似它。选取反向 KL，就可以在 $q_\phi$ 下求期望。代入贝叶斯公式 $p(z\mid x)=p(x,z)/p(x)$，整理得到
+\begin{equation}
+ \log p(x)=
+ \underbrace{\E_{q_\phi(z\mid x)}\!\left[\log\frac{p(x,z)}{q_\phi(z\mid x)}\right]}_{\displaystyle\mathcal L(\phi)}
+ +\kl{q_\phi(z\mid x)}{p(z\mid x)}.
+ \label{eq:elbo}
+\end{equation}
+由 KL 散度的非负性，$\mathcal L(\phi)\leq\log p(x)$，所以 $\mathcal L(\phi)$ 称为证据下界（ELBO）。固定生成模型时，最大化这个下界就等价于最小化反向 KL，而计算下界时无需计算边缘似然 $p(x)=\int p(x,z)\dd z$。
+
+\begin{thebibliography}{9}
+\bibitem{huang19} 黄世宇. \href{https://www.cnblogs.com/huangshiyu13/p/10766223.html}{KL divergence}. 博客园，2019.
+\bibitem{huang17} 黄世宇. \href{https://www.cnblogs.com/huangshiyu13/p/6898212.html}{KL散度(Kullback--Leibler divergence)}. 博客园，2017.
+\end{thebibliography}
+\end{document}
